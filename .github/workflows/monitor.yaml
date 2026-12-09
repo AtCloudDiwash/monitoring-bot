@@ -5,10 +5,10 @@ on:
     branches:
       - main
     paths:
-      - '.github/workflows/monitor.yml'
+      - '.github/workflows/monitor.yaml'
 
   schedule:
-    - cron: '3,23,43 * * * *'
+    - cron: '*/20 * * * *'
 
   workflow_dispatch:
     inputs:
