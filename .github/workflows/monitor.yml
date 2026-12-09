@@ -1,0 +1,54 @@
+name: Website Monitoring Bot
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/monitor.yml'
+
+  schedule:
+    - cron: '7,37 * * * *'
+
+  workflow_dispatch:
+    inputs:
+      send_report:
+        description: 'Send a real website monitoring report'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Download project code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run website monitoring bot
+        env:
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          EMAIL_RECEIVER: ${{ secrets.EMAIL_RECEIVER }}
+          TEST_ALERT: 'false'
+          SEND_REPORT: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.send_report) }}
+        run: python monitor.py
