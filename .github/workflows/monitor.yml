@@ -8,7 +8,7 @@ on:
       - '.github/workflows/monitor.yml'
 
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '3,23,43 * * * *'
 
   workflow_dispatch:
     inputs:
