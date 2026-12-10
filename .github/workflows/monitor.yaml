@@ -1,3 +1,4 @@
+
 name: Website Monitoring Bot
 
 on:
@@ -6,9 +7,6 @@ on:
       - main
     paths:
       - '.github/workflows/monitor.yaml'
-
-  schedule:
-    - cron: '*/20 * * * *'
 
   workflow_dispatch:
     inputs:
