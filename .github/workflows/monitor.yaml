@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       send_report:
-        description: 'Send a real website monitoring report'
+        description: 'Send a consolidated website monitoring report'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -48,5 +48,5 @@ jobs:
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
           EMAIL_RECEIVER: ${{ secrets.EMAIL_RECEIVER }}
           TEST_ALERT: 'false'
-          SEND_REPORT: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.send_report) }}
+          SEND_REPORT: ${{ github.event_name == 'workflow_dispatch' && inputs.send_report }}
         run: python monitor.py
