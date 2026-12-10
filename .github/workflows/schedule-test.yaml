@@ -1,0 +1,13 @@
+name: Scheduled Run Test
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  confirm-schedule:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print scheduled run confirmation
+        run: echo "Scheduled workflow ran at $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
