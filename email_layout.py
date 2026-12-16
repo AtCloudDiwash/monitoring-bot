@@ -3,6 +3,12 @@ from html import escape
 from urllib.parse import urlsplit
 
 
+VERIFY_NOTE = (
+    "The monitoring bot follows preset rules and can flag a page that still works. "
+    "Please open each flagged page in your browser to confirm the issue."
+)
+
+
 def site_row(result, filename):
     url = result["url"]
     safe = escape(url)
@@ -94,6 +100,11 @@ def render_email(results, timestamp, *, alert=False, image_src=None):
         if partial:
             summary += " &middot; Partial coverage"
         rows = grouped_rows(results)
+    notice = ""
+    if failed:
+        notice = f"""<tr><td style="padding:14px 6%;background:#fff5df;color:#694614;font-size:14px">
+          <b>Manual check recommended</b><br>{escape(VERIFY_NOTE)}
+        </td></tr>"""
     footer = "Website Monitoring Bot"
     if not alert:
         footer += " &middot; Reports twice daily"
@@ -112,6 +123,7 @@ def render_email(results, timestamp, *, alert=False, image_src=None):
   <div>{summary}</div>
   <div style="font-size:13px;color:#c3d4e4;margin-top:15px">{escape(timestamp)}</div>
 </td></tr>
+{notice}
 {rows}
 <tr><td style="padding:18px 6%;color:#53677d;font-size:12px">{footer}</td></tr>
 </table></td></tr></table></body></html>"""

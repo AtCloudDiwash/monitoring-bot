@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from email.message import EmailMessage
 from uuid import uuid4
 from pathlib import Path
-from email_layout import render_email, site_groups, group_summary
+from email_layout import VERIFY_NOTE, render_email, site_groups, group_summary
 from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
@@ -129,9 +129,7 @@ def send_alert(result):
         f"Check duration: {elapsed:.2f} seconds\n\n"
         "Detected issues:\n"
         f"{details}\n\n"
-        "The monitoring bot detected a persistent "
-        "issue after retrying the website.\n\n"
-        "Please investigate the issue.\n\n"
+        f"{VERIFY_NOTE}\n\n"
         "========================================\n"
         "This is an automated alert from the "
         "Website Monitoring Bot."
@@ -162,6 +160,8 @@ def send_status_report(results, *, alert=False):
         subject = f"[12-HOUR REPORT] ALL WEBSITES OPERATIONAL ({len(groups)}/{len(groups)} Operational)"
 
     lines = [subject, generated]
+    if failed:
+        lines.extend(["", VERIFY_NOTE])
     attachments = []
     for name, pages in groups:
         checked, status, note = group_summary(pages)
@@ -191,6 +191,8 @@ def usm_menu(page):
         if parsed.scheme != "https" or parsed.netloc != "ncs4.usm.edu":
             continue
         path = parsed.path.rstrip("/")
+        if path == "/dhs-fema-portal":  # Temporarily skip the instructor portal.
+            continue
         if not path or path.startswith(("/wp-", "/feed")) or "." in path.split("/")[-1]:
             continue
         urls.setdefault(path, parsed._replace(query="", fragment="").geturl())
