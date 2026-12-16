@@ -209,13 +209,6 @@ def check_website(browser, url, test_mode=False, *, discover=False):
     errors = []
     screenshot = None
 
-    page.on(
-        "pageerror",
-        lambda error: errors.append(
-            f"JavaScript error: {str(error)[:300]}"
-        )
-    )
-
     start = time.monotonic()
 
     try:
@@ -233,7 +226,7 @@ def check_website(browser, url, test_mode=False, *, discover=False):
 
             response = page.goto(
                 url,
-                wait_until="load",
+                wait_until="domcontentloaded",
                 timeout=30000
             )
 
