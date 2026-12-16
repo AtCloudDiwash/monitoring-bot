@@ -7,6 +7,8 @@ import smtplib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
+from email.utils import make_msgid
+from pathlib import Path
 from email_layout import render_email
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
@@ -31,7 +33,7 @@ def get_timestamp():
     )
 
 
-def send_email(subject, body, attachments=None, *, html=None):
+def send_email(subject, body, attachments=None, *, results, timestamp, alert=False):
     sender = os.environ["EMAIL_SENDER"]
     password = os.environ["EMAIL_PASSWORD"]
 
@@ -51,8 +53,21 @@ def send_email(subject, body, attachments=None, *, html=None):
     message["To"] = ", ".join(receivers)
 
     message.set_content(body)
-    if html:
-        message.add_alternative(html, subtype="html")
+    name = "issue.gif" if alert or any(r["errors"] for r in results) else "healthy.gif"
+    try:
+        image = (Path(__file__).parent / "email_assets" / name).read_bytes()
+    except OSError as exc:
+        print(f"Sending without status animation: {exc}")
+        image = None
+
+    cid = make_msgid()
+    html = render_email(results, timestamp, alert=alert,
+                        image_src=f"cid:{cid[1:-1]}" if image else None)
+    message.add_alternative(html, subtype="html")
+    if image:
+        message.get_payload()[-1].add_related(
+            image, maintype="image", subtype="gif", cid=cid, disposition="inline"
+        )
 
     for filename, screenshot in attachments or []:
         if screenshot:
@@ -123,7 +138,7 @@ def send_alert(result):
         )
 
     send_email(subject, body, attachments,
-               html=render_email([result], timestamp, alert=True))
+               results=[result], timestamp=timestamp, alert=True)
 
 
 def send_status_report(results):
@@ -236,7 +251,7 @@ def send_status_report(results):
         subject,
         body,
         attachments,
-        html=render_email(results, generated)
+        results=results, timestamp=generated
     )
 
     print("Consolidated status report sent successfully.")

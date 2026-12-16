@@ -33,9 +33,13 @@ def site_row(result, filename):
     </td></tr>"""
 
 
-def render_email(results, timestamp, *, alert=False):
+def render_email(results, timestamp, *, alert=False, image_src=None):
     total = len(results)
     failed = sum(bool(r["errors"]) for r in results)
+    image = ""
+    if image_src:
+        image = (f'<img src="{escape(image_src)}" alt="" width="96" height="84" '
+                 'align="right" style="display:block;margin:0 0 8px 12px;border:0">')
     accent = "#ff997f" if failed else "#62e0bc"
     if alert:
         label = "Website alert"
@@ -62,6 +66,7 @@ def render_email(results, timestamp, *, alert=False):
 <table role="presentation" width="600" cellspacing="0" cellpadding="0" bgcolor="#ffffff"
  style="width:100%;max-width:600px;text-align:left;border-radius:12px;font:15px/1.5 Arial,sans-serif">
 <tr><td bgcolor="#102c46" style="border-radius:12px 12px 0 0;border-top:5px solid {accent};padding:25px 6%;color:white">
+  {image}
   <div style="color:{accent};font-size:12px;letter-spacing:1.6px;font-weight:bold">{label.upper()}</div>
   <h1 style="font-size:26px;line-height:1.2;margin:12px 0 6px">{title}</h1>
   <div>{summary}</div>
