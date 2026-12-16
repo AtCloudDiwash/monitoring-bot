@@ -7,6 +7,7 @@ import smtplib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
+from email_layout import render_email
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
 
@@ -30,7 +31,7 @@ def get_timestamp():
     )
 
 
-def send_email(subject, body, attachments=None):
+def send_email(subject, body, attachments=None, *, html=None):
     sender = os.environ["EMAIL_SENDER"]
     password = os.environ["EMAIL_PASSWORD"]
 
@@ -50,6 +51,8 @@ def send_email(subject, body, attachments=None):
     message["To"] = ", ".join(receivers)
 
     message.set_content(body)
+    if html:
+        message.add_alternative(html, subtype="html")
 
     for filename, screenshot in attachments or []:
         if screenshot:
@@ -119,10 +122,12 @@ def send_alert(result):
             ("website_screenshot.png", screenshot)
         )
 
-    send_email(subject, body, attachments)
+    send_email(subject, body, attachments,
+               html=render_email([result], timestamp, alert=True))
 
 
 def send_status_report(results):
+    generated = get_timestamp()
     total = len(results)
 
     failures = sum(
@@ -146,7 +151,7 @@ def send_status_report(results):
         "WEBSITE MONITORING - ROUTINE STATUS REPORT",
         "========================================",
         "",
-        f"Report generated: {get_timestamp()}",
+        f"Report generated: {generated}",
         f"Overall status: {overall_status}",
         "",
         "MONITORING SUMMARY",
@@ -226,7 +231,8 @@ def send_status_report(results):
     send_email(
         subject,
         body,
-        attachments
+        attachments,
+        html=render_email(results, generated)
     )
 
     print("Consolidated status report sent successfully.")
