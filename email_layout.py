@@ -19,7 +19,7 @@ def site_row(result, filename):
         <div style="background:{tint};border-left:3px solid #d65345;padding:12px 16px;margin-top:14px;color:#71261f">
           <b>Detected issues</b><ul style="padding-left:18px;margin:6px 0 0">{items}</ul>
         </div>"""
-    if result["screenshot"]:
+    if errors and result["screenshot"]:
         details += f'<div style="margin-top:12px;color:#475970;font-size:13px">Attached &middot; {escape(filename)}</div>'
     return f"""
     <tr><td style="padding:22px 6%;border-bottom:1px solid #dfe6ed;word-break:break-word;overflow-wrap:anywhere">

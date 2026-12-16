@@ -46,7 +46,8 @@ jobs:
         env:
           EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
-          EMAIL_RECEIVER: ${{ secrets.EMAIL_RECEIVER }}
+          EMAIL_ALERT_RECEIVERS: ${{ secrets.EMAIL_ALERT_RECEIVERS }}
+          EMAIL_REPORT_RECEIVERS: ${{ secrets.EMAIL_REPORT_RECEIVERS }}
           TEST_ALERT: 'false'
           SEND_REPORT: ${{ github.event_name == 'workflow_dispatch' && inputs.send_report }}
         run: python monitor.py

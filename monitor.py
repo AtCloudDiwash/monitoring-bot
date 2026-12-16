@@ -37,14 +37,15 @@ def send_email(subject, body, attachments=None, *, results, timestamp, alert=Fal
     sender = os.environ["EMAIL_SENDER"]
     password = os.environ["EMAIL_PASSWORD"]
 
+    recipient_key = "EMAIL_ALERT_RECEIVERS" if alert else "EMAIL_REPORT_RECEIVERS"
     receivers = [
         email.strip()
-        for email in os.environ["EMAIL_RECEIVER"].split(",")
+        for email in os.environ[recipient_key].split(",")
         if email.strip()
     ]
 
     if not receivers:
-        raise ValueError("No email recipients configured")
+        raise ValueError(f"No recipients configured in {recipient_key}")
 
     message = EmailMessage()
 
@@ -137,7 +138,7 @@ def send_alert(result):
 
     attachments = []
 
-    if screenshot:
+    if errors and screenshot:
         attachments.append(
             ("website_screenshot.png", screenshot)
         )
@@ -218,7 +219,7 @@ def send_status_report(results):
                 "No configured errors were detected."
             )
 
-        if result["screenshot"]:
+        if result["errors"] and result["screenshot"]:
 
             filename = f"website_{index}_screenshot.png"
 
@@ -345,15 +346,10 @@ def check_website(
         f"{url}: checked in {elapsed:.1f} seconds"
     )
 
-    # Capture screenshots for error alerts and reports.
     try:
-
-        screenshot = page.screenshot(
-            timeout=5000,
-            full_page=True
-        )
-
-        print("Screenshot captured successfully.")
+        if errors:
+            screenshot = page.screenshot(timeout=5000, full_page=True)
+            print("Screenshot captured successfully.")
 
     except Exception:
 
@@ -390,7 +386,7 @@ def main():
     print(f"Send routine report: {send_report}")
 
     if send_report:
-        print("Mode: Consolidated status report")
+        print("Mode: Consolidated status report and error alerts")
     else:
         print("Mode: Error alerts only")
 
@@ -450,27 +446,16 @@ def main():
                     for error in result["errors"]:
                         print(f" - {error}")
 
-                    # Regular monitoring:
-                    # Send an immediate error alert.
-                    if not send_report:
+                    try:
+                        send_alert(result)
 
-                        try:
-                            send_alert(result)
+                    except Exception as error:
 
-                        except Exception as error:
-
-                            notification_failures += 1
-
-                            print(
-                                f"Failed to send alert: "
-                                f"{error}"
-                            )
-
-                    else:
+                        notification_failures += 1
 
                         print(
-                            "Issue will be included in "
-                            "the consolidated report."
+                            f"Failed to send alert: "
+                            f"{error}"
                         )
 
                 else:
