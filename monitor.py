@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 from email.message import EmailMessage
 from uuid import uuid4
 from pathlib import Path
-from email_layout import render_email
+from email_layout import render_email, site_groups, group_summary
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
 
@@ -54,7 +55,7 @@ def send_email(subject, body, attachments=None, *, results, timestamp, alert=Fal
     message["To"] = ", ".join(receivers)
 
     message.set_content(body)
-    name = "issue.gif" if alert or any(r["errors"] for r in results) else "healthy.gif"
+    name = "issue.gif" if alert or any(r["errors"] or r.get("coverage") for r in results) else "healthy.gif"
     try:
         image = (Path(__file__).parent / "email_assets" / name).read_bytes()
     except OSError as exc:
@@ -147,127 +148,57 @@ def send_alert(result):
                results=[result], timestamp=timestamp, alert=True)
 
 
-def send_status_report(results):
+def send_status_report(results, *, alert=False):
     generated = get_timestamp()
-    total = len(results)
-
-    failures = sum(
-        1 for result in results
-        if result["errors"]
-    )
-
-    operational = total - failures
-
-    if failures:
-        overall_status = "ISSUES DETECTED"
+    groups = site_groups(results)
+    failed = sum(any(r["errors"] for _, r in pages) for _, pages in groups)
+    partial = any(r.get("coverage") for r in results)
+    if failed:
+        affected = "1 site needs attention" if failed == 1 else f"{failed} sites need attention"
+        subject = f"[{affected}] " + ("Website alert" if alert else "12-hour report")
+    elif partial:
+        subject = "[Partial coverage] 12-hour report"
     else:
-        overall_status = "ALL WEBSITES OPERATIONAL"
+        subject = f"[12-HOUR REPORT] ALL WEBSITES OPERATIONAL ({len(groups)}/{len(groups)} Operational)"
 
-    if failures:
-        affected = "1 site needs attention" if failures == 1 else f"{failures} sites need attention"
-        subject = f"[{affected}] 12-hour report ({operational}/{total} Operational)"
-    else:
-        subject = (
-            f"[12-HOUR REPORT] {overall_status} "
-            f"({operational}/{total} Operational)"
-        )
-
-    lines = [
-        "WEBSITE MONITORING - ROUTINE STATUS REPORT",
-        "========================================",
-        "",
-        f"Report generated: {generated}",
-        f"Overall status: {overall_status}",
-        "",
-        "MONITORING SUMMARY",
-        "----------------------------------------",
-        f"Total websites: {total}",
-        f"Operational: {operational}",
-        f"Issues detected: {failures}",
-        "",
-        "INDIVIDUAL WEBSITE STATUS",
-        "========================================",
-        ""
-    ]
-
+    lines = [subject, generated]
     attachments = []
+    for name, pages in groups:
+        checked, status, note = group_summary(pages)
+        lines.extend(["", name, f"{checked} | {status}"])
+        if note:
+            lines.append(note)
+        for index, result in pages:
+            if not result["errors"]:
+                continue
+            lines.extend([result["url"], f"Checked {result['timestamp']} ({result['elapsed']:.2f} s)"])
+            lines.extend(f"- {error}" for error in result["errors"])
+            if result["screenshot"]:
+                filename = f"website_{index}_screenshot.png"
+                attachments.append((filename, result["screenshot"]))
+                lines.append(f"Screenshot: {filename}")
+    send_email(subject, "\n".join(lines), attachments,
+               results=results, timestamp=generated, alert=alert)
 
-    for index, result in enumerate(results, start=1):
 
-        status = (
-            "ISSUE DETECTED"
-            if result["errors"]
-            else "OPERATIONAL"
-        )
-
-        lines.extend([
-            f"{index}. {result['url']}",
-            f"Status: {status}",
-            f"Checked at: {result['timestamp']}",
-            f"Check duration: {result['elapsed']:.2f} seconds"
-        ])
-
-        if result["errors"]:
-
-            lines.append("Detected issues:")
-
-            for error in result["errors"]:
-                lines.append(f"  - {error}")
-
-        else:
-            lines.append(
-                "No configured errors were detected."
-            )
-
-        if result["errors"] and result["screenshot"]:
-
-            filename = f"website_{index}_screenshot.png"
-
-            attachments.append(
-                (filename, result["screenshot"])
-            )
-
-            lines.append(
-                f"Screenshot: {filename}"
-            )
-
-        lines.extend([
-            "",
-            "----------------------------------------",
-            ""
-        ])
-
-    lines.extend([
-        "This report shows the current status of all "
-        "configured websites at the time of checking.",
-        "",
-        "Regular monitoring runs every 20 minutes.",
-        "Error alerts are sent when persistent issues "
-        "are detected.",
-        "",
-        "Routine status reports are sent twice daily.",
-        "",
-        "This is an automated report from the "
-        "Website Monitoring Bot."
-    ])
-
-    body = "\n".join(lines)
-
-    send_email(
-        subject,
-        body,
-        attachments,
-        results=results, timestamp=generated
+def usm_menu(page):
+    links = page.locator("nav a[href], [role=navigation] a[href], .menu a[href], .menu-item a[href]").evaluate_all(
+        "(links) => links.map(a => a.href)"
     )
+    urls = {}
+    for link in links:
+        parsed = urlsplit(link)
+        if parsed.scheme != "https" or parsed.netloc != "ncs4.usm.edu":
+            continue
+        path = parsed.path.rstrip("/")
+        if not path or path.startswith(("/wp-", "/feed")) or "." in path.split("/")[-1]:
+            continue
+        urls.setdefault(path, parsed._replace(query="", fragment="").geturl())
+    return list(urls.values())
 
-    print("Consolidated status report sent successfully.")
 
-
-def check_website(
-    browser,
-    url,
-    test_mode=False
-):
+def check_website(browser, url, test_mode=False, *, discover=False):
+    links = []
     page = browser.new_page(
         viewport={
             "width": 1440,
@@ -340,6 +271,12 @@ def check_website(
             f"Browser error: {str(error)[:500]}"
         )
 
+    if discover:
+        try:
+            links = usm_menu(page)
+        except Exception as exc:
+            print(f"USM menu unavailable: {exc}")
+
     elapsed = time.monotonic() - start
 
     print(
@@ -361,6 +298,7 @@ def check_website(
 
     return {
         "url": url,
+        "links": links,
         "errors": errors,
         "screenshot": screenshot,
         "elapsed": elapsed,
@@ -409,72 +347,62 @@ def main():
 
         try:
 
-            for url in websites:
-
-                print(f"\nChecking {url}")
-
-                result = check_website(
-                    browser,
-                    url,
-                    test_mode
-                )
-
-                # Retry once before reporting a real error.
+            # Check configured URLs first. Leave time for retries and email
+            # delivery within the workflow's ten-minute limit.
+            deadline = time.monotonic() + 390
+            queue = list(dict.fromkeys(websites))
+            seen = {url.rstrip("/") for url in queue}
+            configured = len(queue)
+            usm = None
+            for index, url in enumerate(queue):
+                if index >= configured and time.monotonic() >= deadline:
+                    usm["coverage"] = f"Time limit reached. {len(queue) - index} menu pages skipped."
+                    break
+                discover = (send_report and not test_mode
+                            and url.rstrip("/") == "https://ncs4.usm.edu")
+                print(f"Checking {url}")
+                result = check_website(browser, url, test_mode, discover=discover)
                 if result["errors"] and not test_mode:
-
-                    print(
-                        "Issue detected. Retrying in "
-                        "10 seconds..."
-                    )
-
                     time.sleep(10)
-
-                    result = check_website(
-                        browser,
-                        url,
-                        test_mode
-                    )
-
+                    result = check_website(browser, url, test_mode, discover=discover)
                 results.append(result)
-
+                if discover:
+                    usm = result
+                    if not result["links"]:
+                        usm["coverage"] = "Could not discover USM menu pages."
+                    for link in result["links"]:
+                        if link.rstrip("/") not in seen:
+                            queue.append(link)
+                            seen.add(link.rstrip("/"))
                 if result["errors"]:
-
                     failures += 1
-
-                    print("ISSUE:", url)
-
-                    for error in result["errors"]:
-                        print(f" - {error}")
-
-                    try:
-                        send_alert(result)
-
-                    except Exception as error:
-
-                        notification_failures += 1
-
-                        print(
-                            f"Failed to send alert: "
-                            f"{error}"
-                        )
-
-                else:
-
-                    print("SUCCESS:", url)
-
+                    print("ISSUE:", url, result["errors"])
                     if not send_report:
-
-                        print(
-                            "Website operational. "
-                            "No email sent."
-                        )
+                        try:
+                            send_alert(result)
+                        except Exception as error:
+                            notification_failures += 1
+                            print(f"Failed to send alert: {error}")
+                else:
+                    print("SUCCESS:", url)
 
         finally:
 
             browser.close()
 
-    # Routine reporting:
-    # Send one email covering all websites.
+    # Batch report-time failures into one message for the alert group.
+    if send_report and failures:
+        try:
+            if failures == 1:
+                send_alert(next(r for r in results if r["errors"]))
+            else:
+                affected = {urlsplit(r["url"]).hostname for r in results if r["errors"]}
+                send_status_report([r for r in results if urlsplit(r["url"]).hostname in affected],
+                                   alert=True)
+        except Exception as error:
+            notification_failures += 1
+            print(f"Failed to send alerts: {error}")
+
     if send_report:
 
         try:
@@ -490,14 +418,14 @@ def main():
 
     print("\nMonitoring completed.")
     print(f"Completed at: {get_timestamp()}")
-    print(f"Total websites: {len(websites)}")
-    print(f"Operational: {len(websites) - failures}")
+    print(f"Pages checked: {len(results)}")
+    print(f"Operational: {len(results) - failures}")
     print(f"Issues detected: {failures}")
     print(
         f"Notification failures: {notification_failures}"
     )
 
-    if failures or notification_failures:
+    if failures or notification_failures or any(r.get("coverage") for r in results):
         raise SystemExit(1)
 
 

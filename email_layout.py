@@ -33,30 +33,70 @@ def site_row(result, filename):
     </td></tr>"""
 
 
+def site_groups(results):
+    groups = {}
+    for index, row in enumerate(results, 1):
+        host = urlsplit(row["url"]).hostname or row["url"]
+        name = {"ncs4.usm.edu": "USM", "web.cvent.com": "Cvent"}.get(host, host)
+        groups.setdefault(name, []).append((index, row))
+    return sorted(groups.items(), key=lambda item: not any(r["errors"] for _, r in item[1]))
+
+
+def group_summary(pages):
+    count = len(pages)
+    issues = sum(bool(r["errors"]) for _, r in pages)
+    checked = f"{count} {'page' if count == 1 else 'pages'} checked"
+    note = next((r["coverage"] for _, r in pages if r.get("coverage")), "")
+    status = (f"{issues} {'issue' if issues == 1 else 'issues'}" if issues
+              else "Partial check" if note else "Operational")
+    return checked, status, note
+
+
+def grouped_rows(results):
+    blocks = []
+    for name, pages in site_groups(results):
+        checked, status, note = group_summary(pages)
+        errors = [(i, r) for i, r in pages if r["errors"]]
+        color, tint = (("#a52c24", "#fff0ed") if errors else
+                       ("#884809", "#fff2d8") if note else ("#09654e", "#e2f6ed"))
+        blocks.append(f"""
+        <tr><td style="padding:18px 6%;border-bottom:1px solid #dfe6ed">
+          <table width="100%" role="presentation" cellspacing="0" cellpadding="0"><tr>
+            <td style="color:#16395c;font-size:18px"><b>{escape(name)}</b><br>
+              <span style="font-size:14px;color:#53677d">{checked}</span></td>
+            <td align="right"><span style="display:inline-block;padding:5px 10px;border-radius:12px;
+              font-size:13px;font-weight:bold;color:{color};background:{tint}">{status}</span></td>
+          </tr></table>
+          {f'<div style="font-size:13px;color:#884809;margin-top:8px">{escape(note)}</div>' if note else ""}
+        </td></tr>""")
+        blocks.extend(site_row(r, f"website_{i}_screenshot.png") for i, r in errors)
+    return "".join(blocks)
+
+
 def render_email(results, timestamp, *, alert=False, image_src=None):
     total = len(results)
     failed = sum(bool(r["errors"]) for r in results)
+    partial = any(r.get("coverage") for r in results)
     image = ""
     if image_src:
         image = (f'<img src="{escape(image_src)}" alt="" width="96" height="84" '
                  'align="right" style="display:block;margin:0 0 8px 12px;border:0">')
-    accent = "#ff997f" if failed else "#62e0bc"
-    if alert:
-        label = "Website alert"
+    accent = "#ff997f" if failed else "#ffd485" if partial else "#62e0bc"
+    label = "Website alert" if alert else "12-hour status report"
+    if alert and total == 1:
         title = "A site needs attention"
         summary = "Review the errors below and check the affected site."
+        rows = site_row(results[0], "website_screenshot.png")
     else:
-        label = "12-hour status report"
-        title = f"{total - failed} of {total} sites operational"
-        summary = (f"{failed} {'site needs' if failed == 1 else 'sites need'} attention."
-                   if failed else "No issues detected during this check.")
-    # Preserve attachment numbering even when displaying failed sites first.
-    ordered = sorted(enumerate(results, 1), key=lambda pair: not pair[1]["errors"])
-    rows = "".join(site_row(r, "website_screenshot.png" if alert else f"website_{i}_screenshot.png")
-                   for i, r in ordered)
-    footer = "Automated message from the Website Monitoring Bot."
+        title = (f"{failed} {'page needs' if failed == 1 else 'pages need'} attention"
+                 if failed else "Check incomplete" if partial else "All checked pages operational")
+        summary = f"{total} {'page' if total == 1 else 'pages'} checked"
+        if partial:
+            summary += " &middot; Partial coverage"
+        rows = grouped_rows(results)
+    footer = "Website Monitoring Bot"
     if not alert:
-        footer += " Sites are checked every 20 minutes. Reports are sent twice daily."
+        footer += " &middot; Reports twice daily"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title></head>
