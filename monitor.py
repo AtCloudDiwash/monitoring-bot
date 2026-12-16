@@ -96,7 +96,7 @@ def send_alert(result):
         f"- {error}" for error in errors
     )
 
-    subject = f"[ALERT] Website Monitoring - {url}"
+    subject = f"[Website issue detected] {url}"
 
     body = (
         "WEBSITE MONITORING ALERT\n"
@@ -142,10 +142,14 @@ def send_status_report(results):
     else:
         overall_status = "ALL WEBSITES OPERATIONAL"
 
-    subject = (
-        f"[12-HOUR REPORT] {overall_status} "
-        f"({operational}/{total} Operational)"
-    )
+    if failures:
+        affected = "1 site needs attention" if failures == 1 else f"{failures} sites need attention"
+        subject = f"[{affected}] 12-hour report ({operational}/{total} Operational)"
+    else:
+        subject = (
+            f"[12-HOUR REPORT] {overall_status} "
+            f"({operational}/{total} Operational)"
+        )
 
     lines = [
         "WEBSITE MONITORING - ROUTINE STATUS REPORT",
