@@ -7,7 +7,7 @@ import smtplib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
-from email.utils import make_msgid
+from uuid import uuid4
 from pathlib import Path
 from email_layout import render_email
 from dotenv import load_dotenv
@@ -60,14 +60,19 @@ def send_email(subject, body, attachments=None, *, results, timestamp, alert=Fal
         print(f"Sending without status animation: {exc}")
         image = None
 
-    cid = make_msgid()
+    # Keep the HTML and its inline GIF together, separate from PNG attachments.
+    cid = f"{uuid4().hex}@monitor.local"
     html = render_email(results, timestamp, alert=alert,
-                        image_src=f"cid:{cid[1:-1]}" if image else None)
+                        image_src=f"cid:{cid}" if image else None)
     message.add_alternative(html, subtype="html")
     if image:
-        message.get_payload()[-1].add_related(
-            image, maintype="image", subtype="gif", cid=cid, disposition="inline"
+        related = message.get_payload()[-1]
+        related.add_related(
+            image, maintype="image", subtype="gif", cid=f"<{cid}>",
+            disposition="inline", filename=name, params={"name": name},
+            headers=[f"Content-Location: {name}"]
         )
+        related.set_param("type", "text/html")
 
     for filename, screenshot in attachments or []:
         if screenshot:
