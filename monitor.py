@@ -372,12 +372,6 @@ def main():
                 if result["errors"]:
                     failures += 1
                     print("ISSUE:", url, result["errors"])
-                    if not send_report:
-                        try:
-                            send_alert(result)
-                        except Exception as error:
-                            notification_failures += 1
-                            print(f"Failed to send alert: {error}")
                 else:
                     print("SUCCESS:", url)
 
@@ -385,8 +379,8 @@ def main():
 
             browser.close()
 
-    # Batch report-time failures into one message for the alert group.
-    if send_report and failures:
+    # Send at most one alert after all pages and retries are complete.
+    if failures:
         try:
             if failures == 1:
                 send_alert(next(r for r in results if r["errors"]))
