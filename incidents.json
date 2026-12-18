@@ -1,0 +1,11 @@
+{
+  "https://ncs4.usm.edu": {
+    "discovered": false,
+    "errors": [
+      "Error message found: service unavailable",
+      "HTTP error: 503"
+    ],
+    "first_seen": 1797560400,
+    "last_alert": 1797560459
+  }
+}
