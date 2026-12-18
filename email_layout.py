@@ -1,5 +1,6 @@
 """Email-safe HTML alternatives for monitoring messages."""
 from html import escape
+from incidents import format_time, heading
 from urllib.parse import urlsplit
 
 
@@ -16,7 +17,10 @@ def site_row(result, filename):
     if urlsplit(url).scheme in ("https", "http"):
         link = f'<a href="{safe}" style="color:#16395c;text-decoration:underline">{safe}</a>'
     errors = result["errors"]
-    status = "Issue detected" if errors else "Operational"
+    status = result.get("status", "Issue detected" if errors else "Operational")
+    first_seen = ""
+    if "first_seen" in result:
+        first_seen = f"First detected {format_time(result['first_seen'])}<br>"
     color, tint = ("#a52c24", "#fff0ed") if errors else ("#09654e", "#e2f6ed")
     details = ""
     if errors:
@@ -30,11 +34,11 @@ def site_row(result, filename):
     return f"""
     <tr><td style="padding:22px 6%;border-bottom:1px solid #dfe6ed;word-break:break-word;overflow-wrap:anywhere">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td><span style="display:inline-block;background:{tint};color:{color};font-size:13px;font-weight:bold;border-radius:5px;padding:4px 9px">{status}</span></td>
+        <td><span style="display:inline-block;background:{tint};color:{color};font-size:13px;font-weight:bold;border-radius:5px;padding:4px 9px">{escape(status)}</span></td>
         <td align="right" style="font-size:13px;color:#475970">Check &middot; {result['elapsed']:.2f} s</td>
       </tr></table>
       <div style="font-size:17px;font-weight:bold;margin:12px 0 4px;word-break:break-all">{link}</div>
-      <div style="color:#53677d;font-size:13px">Checked {escape(result['timestamp'])}</div>
+      <div style="color:#53677d;font-size:13px">{first_seen}Checked {escape(result['timestamp'])}</div>
       {details}
     </td></tr>"""
 
@@ -71,7 +75,7 @@ def grouped_rows(results):
             <td style="color:#16395c;font-size:18px"><b>{escape(name)}</b><br>
               <span style="font-size:14px;color:#53677d">{checked}</span></td>
             <td align="right"><span style="display:inline-block;padding:5px 10px;border-radius:12px;
-              font-size:13px;font-weight:bold;color:{color};background:{tint}">{status}</span></td>
+              font-size:13px;font-weight:bold;color:{color};background:{tint}">{escape(status)}</span></td>
           </tr></table>
           {f'<div style="font-size:13px;color:#884809;margin-top:8px">{escape(note)}</div>' if note else ""}
         </td></tr>""")
@@ -88,12 +92,13 @@ def render_email(results, timestamp, *, alert=False, image_src=None):
         image = (f'<img src="{escape(image_src)}" alt="" width="96" height="84" '
                  'align="right" style="display:block;margin:0 0 8px 12px;border:0">')
     accent = "#ff997f" if failed else "#ffd485" if partial else "#62e0bc"
-    label = "Website alert" if alert else "12-hour status report"
-    if alert and total == 1:
-        title = "A site needs attention"
-        summary = "Review the errors below and check the affected site."
-        rows = site_row(results[0], "website_screenshot.png")
+    if alert:
+        label, title = heading(results)
+        summary = "Latest failures first" if failed else "The affected pages passed their latest check."
+        rows = "".join(site_row(row, f"website_{i}_screenshot.png")
+                       for i, row in enumerate(results, 1))
     else:
+        label = "12-hour status report"
         title = (f"{failed} {'page needs' if failed == 1 else 'pages need'} attention"
                  if failed else "Check incomplete" if partial else "All checked pages operational")
         summary = f"{total} {'page' if total == 1 else 'pages'} checked"

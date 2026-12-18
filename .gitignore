@@ -3,3 +3,5 @@
 venv/
 __pycache__/
 *.pyc
+.monitor-incidents.json
+.monitor-incidents.tmp

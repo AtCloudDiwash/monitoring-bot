@@ -11,6 +11,8 @@ from uuid import uuid4
 from pathlib import Path
 from email_layout import VERIFY_NOTE, render_email, site_groups, group_summary
 from urllib.parse import urlsplit
+from incident_store import IncidentStore
+from incidents import format_time, heading, plan
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
 
@@ -55,7 +57,7 @@ def send_email(subject, body, attachments=None, *, results, timestamp, alert=Fal
     message["To"] = ", ".join(receivers)
 
     message.set_content(body)
-    name = "issue.gif" if alert or any(r["errors"] or r.get("coverage") for r in results) else "healthy.gif"
+    name = "issue.gif" if any(r["errors"] or r.get("coverage") for r in results) else "healthy.gif"
     try:
         image = (Path(__file__).parent / "email_assets" / name).read_bytes()
     except OSError as exc:
@@ -107,53 +109,36 @@ def send_email(subject, body, attachments=None, *, results, timestamp, alert=Fal
     print(f"Email sent to {len(receivers)} recipients.")
 
 
-def send_alert(result):
-    url = result["url"]
-    errors = result["errors"]
-    screenshot = result["screenshot"]
-    elapsed = result["elapsed"]
-    timestamp = result["timestamp"]
-
-    details = "\n".join(
-        f"- {error}" for error in errors
-    )
-
-    subject = f"[Website issue detected] {url}"
-
-    body = (
-        "WEBSITE MONITORING ALERT\n"
-        "========================================\n\n"
-        f"Website: {url}\n"
-        f"Checked at: {timestamp}\n"
-        "Status: Potential problem detected\n"
-        f"Check duration: {elapsed:.2f} seconds\n\n"
-        "Detected issues:\n"
-        f"{details}\n\n"
-        f"{VERIFY_NOTE}\n\n"
-        "========================================\n"
-        "This is an automated alert from the "
-        "Website Monitoring Bot."
-    )
-
+def send_incident_digest(rows):
+    label, title = heading(rows)
+    generated = get_timestamp()
+    lines = [title, generated]
+    if any(row["errors"] for row in rows):
+        lines.extend(["", VERIFY_NOTE])
     attachments = []
+    for i, row in enumerate(rows, 1):
+        lines.extend([
+            "", f"{row['status']} - {row['url']}",
+            f"First detected: {format_time(row['first_seen'])}",
+            f"Checked: {row['timestamp']}",
+        ])
+        lines.extend(f"- {error}" for error in row["errors"])
+        if row["errors"] and row["screenshot"]:
+            filename = f"website_{i}_screenshot.png"
+            attachments.append((filename, row["screenshot"]))
+            lines.append(f"Screenshot: {filename}")
+    send_email(f"[{label}] {title}", "\n".join(lines), attachments,
+               results=rows, timestamp=generated, alert=True)
 
-    if errors and screenshot:
-        attachments.append(
-            ("website_screenshot.png", screenshot)
-        )
 
-    send_email(subject, body, attachments,
-               results=[result], timestamp=timestamp, alert=True)
-
-
-def send_status_report(results, *, alert=False):
+def send_status_report(results):
     generated = get_timestamp()
     groups = site_groups(results)
     failed = sum(any(r["errors"] for _, r in pages) for _, pages in groups)
     partial = any(r.get("coverage") for r in results)
     if failed:
         affected = "1 site needs attention" if failed == 1 else f"{failed} sites need attention"
-        subject = f"[{affected}] " + ("Website alert" if alert else "12-hour report")
+        subject = f"[{affected}] 12-hour report"
     elif partial:
         subject = "[Partial coverage] 12-hour report"
     else:
@@ -178,7 +163,7 @@ def send_status_report(results, *, alert=False):
                 attachments.append((filename, result["screenshot"]))
                 lines.append(f"Screenshot: {filename}")
     send_email(subject, "\n".join(lines), attachments,
-               results=results, timestamp=generated, alert=alert)
+               results=results, timestamp=generated)
 
 
 def usm_menu(page):
@@ -297,6 +282,7 @@ def check_website(browser, url, test_mode=False, *, discover=False):
         "errors": errors,
         "screenshot": screenshot,
         "elapsed": elapsed,
+        "checked_at": int(time.time()),
         "timestamp": get_timestamp()
     }
 
@@ -330,9 +316,27 @@ def main():
 
         websites = json.load(file)
 
+    store = IncidentStore(simulation=test_mode)
+    notification_failures = 0
+    try:
+        previous = store.read()
+    except Exception as error:
+        # Keep checking sites and sending routine reports during a Git outage.
+        # Do not overwrite state or mark a recovery without the previous file.
+        print(f"Incident history unavailable: {error}")
+        previous = None
+        notification_failures += 1
+    # Respect removals from websites.json. Keep monitoring failing menu pages
+    # between full scans until a successful check confirms their recovery.
+    tracked = {
+        url: item for url, item in (previous or {}).items()
+        if url in websites or (
+            item["discovered"] and url.startswith("https://ncs4.usm.edu/")
+            and url.rstrip("/") != "https://ncs4.usm.edu/dhs-fema-portal"
+        )
+    }
     results = []
     failures = 0
-    notification_failures = 0
 
     with sync_playwright() as playwright:
 
@@ -345,7 +349,7 @@ def main():
             # Check configured URLs first. Leave time for retries and email
             # delivery within the workflow's ten-minute limit.
             deadline = time.monotonic() + 390
-            queue = list(dict.fromkeys(websites))
+            queue = list(dict.fromkeys([*websites, *tracked]))
             seen = {url.rstrip("/") for url in queue}
             configured = len(queue)
             usm = None
@@ -360,6 +364,7 @@ def main():
                 if result["errors"] and not test_mode:
                     time.sleep(10)
                     result = check_website(browser, url, test_mode, discover=discover)
+                result["discovered"] = url not in websites
                 results.append(result)
                 if discover:
                     usm = result
@@ -379,18 +384,19 @@ def main():
 
             browser.close()
 
-    # Send at most one alert after all pages and retries are complete.
-    if failures:
-        try:
-            if failures == 1:
-                send_alert(next(r for r in results if r["errors"]))
-            else:
-                affected = {urlsplit(r["url"]).hostname for r in results if r["errors"]}
-                send_status_report([r for r in results if urlsplit(r["url"]).hostname in affected],
-                                   alert=True)
-        except Exception as error:
-            notification_failures += 1
-            print(f"Failed to send alerts: {error}")
+    # Save notification times only after the mail server accepts the digest.
+    # Persist before the nonzero exit used to flag unhealthy pages in Actions.
+    try:
+        active, digest = plan(tracked, results, int(time.time()))
+        if digest:
+            send_incident_digest(digest)
+        elif active:
+            print("No new incident or reminder due.")
+        if previous is not None and (active != previous or store.needs_initialization):
+            store.save(active)
+    except Exception as error:
+        notification_failures += 1
+        print(f"Incident notification or state update failed: {error}")
 
     if send_report:
 
