@@ -1,1 +1,18 @@
-{}
+{
+  "https://web.cvent.com/event/1a2f9804-464e-4c9f-a4a3-b796f351978e/register": {
+    "discovered": false,
+    "errors": [
+      "HTTP error: 403"
+    ],
+    "first_seen": 1798236123,
+    "last_alert": 1798236232
+  },
+  "https://web.cvent.com/event/1a2f9804-464e-4c9f-a4a3-b796f351978e/summary?RefId=Summary": {
+    "discovered": false,
+    "errors": [
+      "HTTP error: 403"
+    ],
+    "first_seen": 1798236108,
+    "last_alert": 1798236232
+  }
+}
