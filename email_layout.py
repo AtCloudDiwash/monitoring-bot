@@ -47,7 +47,7 @@ def site_groups(results):
     groups = {}
     for index, row in enumerate(results, 1):
         host = urlsplit(row["url"]).hostname or row["url"]
-        name = {"ncs4.usm.edu": "USM", "web.cvent.com": "Cvent"}.get(host, host)
+        name = {"ncs4.usm.edu": "USM"}.get(host, host)
         groups.setdefault(name, []).append((index, row))
     return sorted(groups.items(), key=lambda item: not any(r["errors"] for _, r in item[1]))
 
